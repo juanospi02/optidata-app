@@ -102,38 +102,47 @@ exports.updateProduct = (req, res) => {
 /**
  * DELETE /api/products/:id
  * Elimina el producto solo si pertenece al usuario autenticado.
- * affectedRows === 0 detecta si el producto no existía o era de otro usuario.
+ * El historial, las ventas y el producto se eliminan en una sola transacción.
  */
-exports.deleteProduct = (req, res) => {
+exports.deleteProduct = async (req, res) => {
   const { id } = req.params;
   const userId = req.user.id;
+  let connection;
 
-  // Verificar que el producto pertenece al usuario
-  db.query(
-    "SELECT id FROM products WHERE id = ? AND user_id = ?",
-    [id, userId],
-    (err, results) => {
-      if (err) return res.status(500).json(err);
-      if (results.length === 0)
-        return res.status(404).json({ message: "Producto no encontrado" });
+  try {
+    connection = await db.promise().getConnection();
+    await connection.beginTransaction();
 
-      // Borrar historial de precios
-      db.query("DELETE FROM price_history WHERE product_id = ?", [id], (err2) => {
-        if (err2) return res.status(500).json(err2);
+    const [products] = await connection.query(
+      "SELECT id FROM products WHERE id = ? AND user_id = ? FOR UPDATE",
+      [id, userId]
+    );
 
-        // Borrar ventas asociadas
-        db.query("DELETE FROM sales WHERE product_id = ?", [id], (err3) => {
-          if (err3) return res.status(500).json(err3);
-
-          // Ahora sí borrar el producto
-          db.query("DELETE FROM products WHERE id = ?", [id], (err4) => {
-            if (err4) return res.status(500).json(err4);
-            res.json({ message: "Producto eliminado" });
-          });
-        });
-      });
+    if (products.length === 0) {
+      await connection.rollback();
+      return res.status(404).json({ message: "Producto no encontrado" });
     }
-  );
+
+    await connection.query("DELETE FROM price_history WHERE product_id = ?", [id]);
+    await connection.query("DELETE FROM sales WHERE product_id = ?", [id]);
+    await connection.query("DELETE FROM products WHERE id = ? AND user_id = ?", [id, userId]);
+    await connection.commit();
+
+    return res.json({ message: "Producto eliminado" });
+  } catch (err) {
+    if (connection) {
+      try {
+        await connection.rollback();
+      } catch (rollbackError) {
+        connection.destroy();
+        connection = undefined;
+        console.error("Error revirtiendo la eliminación:", rollbackError);
+      }
+    }
+    return res.status(500).json(err);
+  } finally {
+    if (connection) connection.release();
+  }
 };
 
 // ── CREAR VENTA ─────────────────────────────────────────────────

@@ -25,7 +25,10 @@ const crypto  = require("crypto");
 const { sendResetEmail } = require("../config/mailer");
 
 const PASSWORD_REGEX = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[\W_]).{8,}$/;
-const PASSWORD_MSG   = "La contraseña debe tener al menos una mayúscula, una minúscula, un número y un carácter especial.";
+const PASSWORD_MSG   = "La contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula, un número y un carácter especial.";
+
+const isPasswordValid = (password) =>
+  typeof password === "string" && PASSWORD_REGEX.test(password);
 
 // ── REGISTRO ────────────────────────────────────────────────────
 /**
@@ -38,10 +41,10 @@ exports.register = async (req, res) => {
   try {
     const { name, email, password } = req.body;
 
-    if (!PASSWORD_REGEX.test(password))
-    return res.status(400).json({ message: PASSWORD_MSG });
+    if (!isPasswordValid(password))
+      return res.status(400).json({ message: PASSWORD_MSG });
 
-  // Verificar si el email ya está registrado
+    // Verificar si el email ya está registrado
     db.query("SELECT * FROM users WHERE email = ?", [email], async (err, results) => {
       if (err) return res.status(500).json(err);
 
@@ -75,6 +78,9 @@ exports.register = async (req, res) => {
  */
 exports.login = (req, res) => {
   const { email, password } = req.body;
+
+  if (typeof password !== "string" || !password)
+    return res.status(400).json({ message: "Credenciales inválidas" });
 
   // Buscar el usuario por email
   db.query("SELECT * FROM users WHERE email = ?", [email], async (err, results) => {
@@ -175,10 +181,10 @@ exports.changePassword = async (req, res) => {
   const userId = req.user.id;
   const { currentPassword, newPassword } = req.body;
 
-  if (!currentPassword || !newPassword)
+  if (typeof currentPassword !== "string" || !currentPassword || !newPassword)
     return res.status(400).json({ message: "Completa todos los campos." });
 
-  if (!PASSWORD_REGEX.test(newPassword))
+  if (!isPasswordValid(newPassword))
     return res.status(400).json({ message: PASSWORD_MSG });
 
   // Obtener el hash actual para compararlo con la contraseña ingresada
@@ -285,7 +291,7 @@ exports.resetPassword = async (req, res) => {
   if (!token || !password)
     return res.status(400).json({ message: "Token y contraseña son obligatorios." });
 
-  if (!PASSWORD_REGEX.test(password))
+  if (!isPasswordValid(password))
     return res.status(400).json({ message: PASSWORD_MSG });
 
   // Buscar el token en la BD y verificar que no haya expirado (expires_at > NOW())

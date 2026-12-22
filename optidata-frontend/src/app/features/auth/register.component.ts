@@ -33,7 +33,7 @@ export class RegisterComponent {
       return;
     }
     if (!this.isPasswordValid(this.form.password)) {
-      this.errorMsg = 'La contraseña debe tener al menos una mayúscula, una minúscula, un número y un carácter especial.';
+      this.errorMsg = 'La contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula, un número y un carácter especial.';
       return;
     }
     if (this.form.password !== this.form.confirmPassword) {
